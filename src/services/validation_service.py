@@ -64,6 +64,7 @@ from models.customer.customer_schema import (
     CustomerLoginRequest,
     CustomerOTPRequest,
     CustomerOnboardInitiationRequest,
+    CustomerSessionSwitchRequest,
     CustomerUpdate,
 )
 from models.customer.passenger_schema import PassengerCreate, PassengerUpdate
@@ -1823,7 +1824,7 @@ def validate_customer_onboarding_payload(
 
 
 def validate_customer_login_payload(
-    payload: Union[CustomerLoginRequest, CustomerOnboardInitiationRequest] = Body(...),
+    payload: Union[CustomerLoginRequest, CustomerOnboardInitiationRequest, CustomerSessionSwitchRequest] = Body(...),
 ):
     config_store: ConfigStore = settings.get_config_store()
     country = config_store.geographies.country_server
