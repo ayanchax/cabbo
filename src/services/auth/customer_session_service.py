@@ -102,9 +102,11 @@ async def get_existing_active_customer_session(
                 CustomerSession.revoked_at.is_(None),  # Not revoked
                 CustomerSession.is_active.is_(True),
                 CustomerSession.expires_at > now,
-            )
+            ).order_by(CustomerSession.last_seen_at.desc())
+            # We order by last_seen_at descending to get the most recently active session first.
         )
-    customer_session = result.scalar_one_or_none()
+    # Legacy/concurrent logins may have left multiple active sessions, pick the latest one
+    customer_session = result.scalars().first()
     return customer_session
 
 

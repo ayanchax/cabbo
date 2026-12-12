@@ -1,6 +1,6 @@
 from enum import Enum
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, StrictBool, field_validator
 from typing import Optional, Union
 from datetime import datetime
 from models.common import S3ObjectInfo
@@ -106,6 +106,12 @@ class CustomerOnboardInitiationRequest(BaseModel):
 class CustomerLoginRequest(BaseModel):
     phone_number: str
     otp: str
+    switch_session: StrictBool = False
+
+
+class CustomerSessionSwitchRequest(BaseModel):
+    phone_number: str
+    consent: StrictBool
 
 
 class CustomerLoginResponse(BaseModel):
