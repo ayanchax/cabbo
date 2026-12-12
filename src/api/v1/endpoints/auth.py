@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, BackgroundTasks, Request, Response
 from core.security import (
     RoleEnum,
+    hash_session_token,
     set_cookie,
 )
 from db.database import a_yield_mysql_session
@@ -10,6 +11,7 @@ from services.auth.auth_service import (
     revoke_expired_sessions_in_background,
 )
 from services.auth.session_constants import CUSTOMER_SESSION_COOKIE_NAME, CUSTOMER_SESSION_LIFETIME
+from services.auth.customer_login_service import complete_customer_login, send_login_otp, session_switch_required
 from services.customer_service import (
     a_create_customer,
     a_get_customer_by_phone_number,
@@ -33,6 +35,7 @@ from models.customer.customer_schema import (
     CustomerOnboardInitiationRequest,
     CustomerLoginRequest,
     CustomerLoginResponse,
+    CustomerSessionSwitchRequest,
     CustomerRead,
 )
 from services.message_service import (
@@ -49,9 +52,7 @@ from core.exceptions import (
     CabboException,
     PHONE_ALREADY_REGISTERED,
     PHONE_NOT_REGISTERED,
-    ALREADY_LOGGED_IN,
     OTP_SEND_FAILED,
-    INVALID_OTP,
     OTP_RESEND_FAILED,
 )
 from core.constants import APP_NAME
@@ -207,37 +208,29 @@ async def initiate_login(
         db=db,
     )
     if existing_session:
-        raise CabboException(
-            "You are already logged in on another device. Please log out from other devices to continue here.",
-            status_code=400,
-            error_code=ALREADY_LOGGED_IN,
-        )
+        cookie = request.cookies.get(CUSTOMER_SESSION_COOKIE_NAME)
+        if cookie and hash_session_token(cookie) == existing_session.token_hash:
+            #Means user is already logged in and has an active session on the same device/browser. No need to send OTP again. Just return authenticated True.
+            return {"authenticated": True, "consent_required": False}
+        # If existing session is there but the cookie doesn't match, it means the user is trying to log in from a different device or browser. In this case, we require consent to switch sessions.
+        raise session_switch_required()
 
-    client_ip = get_client_ip(request)
-    assert_otp_send_allowed(phone_number=phone_number, client_ip=client_ip)
-    otp, _, _, last_sent_at = await a_generate_otp(phone_number, db)
-    message = f"Your {APP_NAME} OTP is {otp}. Please use it to login into your account. This OTP is valid for {str(OTP_EXPIRY_MINUTES)} minutes."
-    if send_otp(
-        to_number=phone_number,
-        message=message,
-        otp=otp,
-        expires_in=str(OTP_EXPIRY_MINUTES),
-        flow=OTPFlow.LOGIN,
-    ):
-        record_otp_send(phone_number=phone_number, client_ip=client_ip)
-        return {
-            "message": "OTP sent to phone number.",
-            "phone_number": phone_number,
-            "last_sent_at": last_sent_at,
-            "resend_interval_seconds": OTP_RESEND_INTERVAL_SECONDS,
-        }
-    else:
-        await a_delete_otp(phone_number, db)
-        raise CabboException(
-            "Failed to send OTP. Please try again later.",
-            status_code=500,
-            error_code=OTP_SEND_FAILED,
-        )
+    return await send_login_otp(request, phone_number, db)
+
+
+@router.post("/login/switch")
+async def initiate_session_switch(
+    request: Request,
+    payload: CustomerSessionSwitchRequest= Depends(validate_customer_login_payload),
+    db: AsyncSession = Depends(a_yield_mysql_session),
+):
+    # Consent authorizes sending an OTP, never revoking the old session.
+    if not payload.consent:
+        raise CabboException("Consent is required to switch sessions.", status_code=400)
+    customer = await a_get_customer_by_phone_number(payload.phone_number, db)
+    if not customer:
+        raise CabboException("Phone number not registered.", status_code=404, error_code=PHONE_NOT_REGISTERED)
+    return await send_login_otp(request, payload.phone_number, db)
 
 
 @router.post("/login", response_model=CustomerLoginResponse)
@@ -245,40 +238,21 @@ async def login(
     request: Request,
     response: Response,
     background_tasks: BackgroundTasks,
-    payload: CustomerLoginRequest = Depends(validate_customer_login_payload),
+    payload: CustomerLoginRequest= Depends(validate_customer_login_payload),
     db: AsyncSession = Depends(a_yield_mysql_session),
 ):
-    phone_number = payload.phone_number
-    otp = payload.otp
-    # Check if registered and active
-    customer = await a_get_customer_by_phone_number(phone_number, db)
-    if not customer:
-        raise CabboException(
-            "Login failed as phone number not registered.",
-            status_code=404,
-            error_code=PHONE_NOT_REGISTERED,
-        )
-    # Verify OTP
-    valid, message = await a_verify_otp(phone_number, otp, db)
-    if not valid:
-        raise CabboException(message, status_code=400, error_code=INVALID_OTP)
-
-    # Session creation
-    session_token = await create_session(request, customer.id, RoleEnum.customer, db)
-    if not session_token:
-        raise CabboException(
-            "Failed to create session for customer.",
-            status_code=500,
-            error_code=SESSION_CREATION_FAILED,
-        )
+    session_token, customer_id = await complete_customer_login(
+        request, payload.phone_number, payload.otp, payload.switch_session, db,
+    )
 
     #Send cookie from server.
     set_cookie(response=response, key = CUSTOMER_SESSION_COOKIE_NAME, value=session_token, lifetime=CUSTOMER_SESSION_LIFETIME)
     orchestrator = BackgroundTaskOrchestrator(background_tasks)
+    #Housekeeping cleanup of expired sessions in background.
     orchestrator.add_task(
         revoke_expired_sessions_in_background,
         task_name="revoke_expired_customer_sessions",
-        entity_id=str(customer.id),
+        entity_id=str(customer_id),
         role=RoleEnum.customer,
     )
     return CustomerLoginResponse(

@@ -83,13 +83,13 @@ async def a_store_otp(phone_number: str, otp: str, db: AsyncSession):
 
  
 
-async def a_verify_otp(phone_number: str, otp: str, db: AsyncSession) -> tuple[bool, str]:
+async def a_verify_otp(phone_number: str, otp: str, db: AsyncSession, *, commit: bool = True) -> tuple[bool, str]:
     now = datetime.now(timezone.utc)
     otp_hash_val = generate_simple_hash(otp)
     result = await db.execute(
         select(PreOnboardingCustomer).filter(
             PreOnboardingCustomer.phone_number == phone_number
-        )
+        ).with_for_update()
     )
     record = result.scalar_one_or_none()
     if not record:
@@ -99,13 +99,21 @@ async def a_verify_otp(phone_number: str, otp: str, db: AsyncSession) -> tuple[b
     if record_expiry.tzinfo is None:
         record_expiry = record_expiry.replace(tzinfo=timezone.utc)
     if record_expiry < now:
-        await a_delete_otp(phone_number, db)
+        await db.delete(record)
+        if commit:
+            await db.commit()
         return False, "OTP has expired. Please request a new OTP."
     if record.otp_hash != otp_hash_val:
-        await a_increment_attempt(phone_number, db)
+        record.attempts += 1
+        if record.attempts >= MAX_ATTEMPTS:
+            await db.delete(record)
+        if commit:
+            await db.commit()
         return False, "Invalid OTP. Please try again."
     # Success: delete OTP row
-    await a_delete_otp(phone_number, db)
+    await db.delete(record)
+    if commit:
+        await db.commit()
     return True, "OTP verified successfully."
 
 
@@ -129,22 +137,6 @@ async def a_can_resend_otp(phone_number: str, db: AsyncSession) -> bool:
 
     return (now - last_sent_at).total_seconds() > OTP_RESEND_INTERVAL_SECONDS
 
-async def a_increment_attempt(phone_number: str, db: AsyncSession):
-    try:
-        record = await db.execute(
-            select(PreOnboardingCustomer).filter(
-                PreOnboardingCustomer.phone_number == phone_number
-            )
-        )
-        record = record.scalar_one_or_none()
-        if record:
-            record.attempts = record.attempts + 1
-            await db.commit()
-            if record.attempts >= MAX_ATTEMPTS:
-                await a_delete_otp(phone_number, db)
-    except Exception as e:
-        await db.rollback()
-        raise e
 
  
 async def a_delete_otp(phone_number: str, db: AsyncSession):
