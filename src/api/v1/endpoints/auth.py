@@ -122,7 +122,7 @@ async def verify_onboarding_otp(
     # Verify OTP
     valid, message = await a_verify_otp(phone_number, otp, db)
     if not valid:
-        raise CabboException(message, status_code=400, error_code=GENERIC_EXCEPTION)
+        raise CabboException(message, status_code=400, error_code=INVALID_OTP)
     return {"message": "OTP verified successfully. You can proceed with account setup."}
 
 
