@@ -73,7 +73,7 @@ if [ -z "$MYSQLDUMP_BIN" ]; then
   exit 127
 fi
 
-ARGS="--host=${DB_HOST} --port=${DB_PORT} --user=${DB_USER} --single-transaction --quick --routines --triggers --events --set-gtid-purged=OFF"
+ARGS="--host=${DB_HOST} --port=${DB_PORT} --user=${DB_USER} --single-transaction --quick --no-tablespaces --routines --triggers --events --set-gtid-purged=OFF"
 if [ -n "$CA_FILE" ]; then
   ARGS="$ARGS --ssl-ca=${CA_FILE} --ssl-mode=VERIFY_IDENTITY"
 fi

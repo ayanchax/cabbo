@@ -62,15 +62,23 @@ DB_SSL_CA_PATH = resolve_db_ssl_ca_path()
 SYNC_CONNECT_ARGS = {}
 ASYNC_CONNECT_ARGS = {}
 
-if DB_SSL_CA_PATH:
+if settings.DB_SSL_ENABLED or DB_SSL_CA_PATH:
     SYNC_CONNECT_ARGS = {
-        "ssl_ca": DB_SSL_CA_PATH,
+        "ssl_disabled": False,
         "ssl_verify_cert": True,
         "ssl_verify_identity": True,
     }
+    if DB_SSL_CA_PATH:
+        SYNC_CONNECT_ARGS["ssl_ca"] = DB_SSL_CA_PATH
+    else:
+        # Python's TLS stack loads the Windows certificate store; the MySQL
+        # C extension can fail to locate OpenSSL's default CA paths there.
+        # Keep the existing connector behavior for custom CA connections.
+        SYNC_CONNECT_ARGS["use_pure"] = True
     ASYNC_CONNECT_ARGS = {
         "ssl": ssl.create_default_context(cafile=DB_SSL_CA_PATH),
     }
+    
 
 
 # Pooling and connection settings (adjust as needed)
@@ -95,13 +103,7 @@ Base = declarative_base()
 
 def check_db_connection():
     try:
-        connect_kwargs = {}
-        if DB_SSL_CA_PATH:
-            connect_kwargs = {
-                "ssl_ca": DB_SSL_CA_PATH,
-                "ssl_verify_cert": True,
-                "ssl_verify_identity": True,
-            }
+        connect_kwargs = SYNC_CONNECT_ARGS.copy()
 
         conn = mysql.connector.connect(
             host=settings.DB_HOST,

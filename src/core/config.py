@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     DB_NAME: str
     # Optional database SSL CA path for secure connections to the MySQL database. This setting is optional and can be left empty if SSL is not required. If provided, it should point to the SSL CA certificate file used for verifying the database server's identity.
     #This works on local mode or in containerized mode when the docker image is run through docker-compose and the certs are mounted in the container. For platforms like Railway where a Docker Compose file mount is not used, we can use the DB_SSL_CA_PEM env var to provide the PEM contents directly.
+    DB_SSL_ENABLED: bool = False
     DB_SSL_CA: Optional[str] =None
     # Optional PEM contents for platforms like Railway where a Docker Compose file mount is not used. Accepts raw/escaped PEM or base64 PEM.
     DB_SSL_CA_PEM: Optional[str] = None
