@@ -1,3 +1,4 @@
+import re
 from typing import List, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -389,6 +390,26 @@ def get_all_airports_configuration(
                 if airport.is_serviceable:
                     airports.append(airport)
     return airports
+
+def airport_matches_city(
+    airport: AirportSchema, city: str, region_code: str | None = None
+) -> bool:
+    """Match a configured region, then look for the city in airport metadata."""
+    city_name = city.strip().casefold()
+    if not city_name:
+        return False
+    if (airport.region or "").strip().casefold() == city_name:
+        return True
+    if region_code is not None:
+        return airport.region_code.casefold() == region_code.casefold()
+
+    city_pattern = rf"(?<!\w){re.escape(city_name)}(?!\w)"
+    return any(
+        re.search(city_pattern, value.casefold())
+        for value in (airport.display_name, airport.address)
+        if value
+    )
+
 
 def match_location_to_airport(
     location: LocationInfo,

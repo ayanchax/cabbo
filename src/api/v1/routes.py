@@ -6,6 +6,7 @@ from api.v1.endpoints.admin import cab as cab_config_ep, fuel as fuel_config_ep
 from api.v1.endpoints.admin.geography.geo_routes import router as geography_config_ep
 from api.v1.endpoints.admin.pricing.pricing_routes import router as pricing_config_ep
 from api.v1.endpoints import (
+    airport as airport_ep,
     auth as auth_ep,
     company as company_ep,
     location as location_ep,
@@ -39,6 +40,7 @@ router.include_router(customer_ep.router, prefix="/customer")
 router.include_router(trip_router.router, prefix="/trips")
 router.include_router(driver_router.router, prefix="/driver", tags=["driver-operations-for-customers"])
 router.include_router(location_ep.router, prefix="/locations", tags=["locations"])
+router.include_router(airport_ep.router, prefix="/airports", tags=["airports"])
 router.include_router(geography_ep.router, prefix="/geography", tags=["geography"])
 router.include_router(legal_ep.router, prefix="/legal", tags=["legal"])
 router.include_router(company_ep.router, prefix="/company", tags=["company"])
